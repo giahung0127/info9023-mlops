@@ -92,7 +92,7 @@ Before starting with the pipeline, you need to:
 1. Download the dataset from Kaggle
 2. Create a Google Cloud Storage bucket (if you don't have one already):
 ```bash
-export BUCKET_NAME="{replace_with_your_bucket_name}"
+export BUCKET_NAME="housingdevops"
 gsutil mb -l europe-west1 gs://$BUCKET_NAME
 ```
 3. Upload the dataset to your bucket.

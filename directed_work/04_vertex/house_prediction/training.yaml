@@ -1,0 +1,147 @@
+# PIPELINE DEFINITION
+# Name: training
+# Inputs:
+#    hyperparameters: dict
+#    preprocessed_dataset: system.Dataset
+# Outputs:
+#    metrics: system.Metrics
+#    model: system.Model
+#    training-metrics: system.Metrics
+components:
+  comp-training:
+    executorLabel: exec-training
+    inputDefinitions:
+      artifacts:
+        preprocessed_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+          description: Input preprocessed dataset.
+      parameters:
+        hyperparameters:
+          description: Dictionary of hyperparameters.
+          parameterType: STRUCT
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-training:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - training
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.7.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef training(\n    preprocessed_dataset: Input[Dataset],\n    model:\
+          \ Output[Model],\n    metrics: Output[Metrics],\n    hyperparameters: dict,\n\
+          ):\n    \"\"\"\n    Trains the model on the preprocessed dataset.\n\n  \
+          \  Args:\n        preprocessed_dataset: Input preprocessed dataset.\n  \
+          \      model: Output artifact for the trained model.\n        metrics: Output\
+          \ artifact for training metrics.\n        hyperparameters: Dictionary of\
+          \ hyperparameters.\n    \"\"\"\n    import logging\n\n    import joblib\n\
+          \    import pandas as pd\n    from sklearn.ensemble import RandomForestRegressor\n\
+          \    from sklearn.metrics import mean_squared_error, r2_score\n    from\
+          \ sklearn.model_selection import train_test_split\n\n    df = pd.read_csv(preprocessed_dataset.path)\n\
+          \    if TARGET_COLUMN not in df.columns:\n        raise ValueError(f\"Target\
+          \ column '{TARGET_COLUMN}' not found in dataset.\")\n\n    X = df.drop(columns=[TARGET_COLUMN])\n\
+          \    y = df[TARGET_COLUMN]\n\n    hyperparameters = hyperparameters or {}\n\
+          \    random_state = int(hyperparameters.get(\"random_state\", 42))\n\n \
+          \   X_train, X_val, y_train, y_val = train_test_split(\n        X,\n   \
+          \     y,\n        test_size=0.2,\n        random_state=random_state,\n \
+          \   )\n\n    rf_model = RandomForestRegressor(\n        n_estimators=int(hyperparameters.get(\"\
+          n_estimators\", 100)),\n        max_depth=hyperparameters.get(\"max_depth\"\
+          , None),\n        random_state=random_state,\n    )\n    rf_model.fit(X_train,\
+          \ y_train)\n\n    preds = rf_model.predict(X_val)\n    mse = mean_squared_error(y_val,\
+          \ preds)\n    r2 = r2_score(y_val, preds)\n\n    metrics.log_metric(\"mse\"\
+          , float(mse))\n    metrics.log_metric(\"r2\", float(r2))\n\n    joblib.dump(rf_model,\
+          \ model.path)\n    logging.info(\"Model saved to: %s\", model.path)\n  \
+          \  logging.info(\"Validation MSE: %.2f\", mse)\n    logging.info(\"Validation\
+          \ R2: %.2f\", r2)\n\n"
+        image: europe-west1-docker.pkg.dev/ml-pipeline-484413/vertex-ai-pipeline-example/training:latest
+pipelineInfo:
+  name: training
+root:
+  dag:
+    outputs:
+      artifacts:
+        metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: training
+        model:
+          artifactSelectors:
+          - outputArtifactKey: model
+            producerSubtask: training
+        training-metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: training
+    tasks:
+      training:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-training
+        inputs:
+          artifacts:
+            preprocessed_dataset:
+              componentInputArtifact: preprocessed_dataset
+          parameters:
+            hyperparameters:
+              componentInputParameter: hyperparameters
+        taskInfo:
+          name: training
+  inputDefinitions:
+    artifacts:
+      preprocessed_dataset:
+        artifactType:
+          schemaTitle: system.Dataset
+          schemaVersion: 0.0.1
+        description: Input preprocessed dataset.
+    parameters:
+      hyperparameters:
+        description: Dictionary of hyperparameters.
+        parameterType: STRUCT
+  outputDefinitions:
+    artifacts:
+      metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+      model:
+        artifactType:
+          schemaTitle: system.Model
+          schemaVersion: 0.0.1
+      training-metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.7.0

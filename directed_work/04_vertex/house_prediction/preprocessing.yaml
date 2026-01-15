@@ -1,0 +1,106 @@
+# PIPELINE DEFINITION
+# Name: preprocessing
+# Inputs:
+#    input_dataset: system.Dataset
+# Outputs:
+#    preprocessed_dataset: system.Dataset
+components:
+  comp-preprocessing:
+    executorLabel: exec-preprocessing
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+          description: Input dataset from the data ingestion step.
+    outputDefinitions:
+      artifacts:
+        preprocessed_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-preprocessing:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - preprocessing
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.7.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef preprocessing(\n    input_dataset: Input[Dataset],\n    preprocessed_dataset:\
+          \ Output[Dataset],\n):\n    \"\"\"\n    Preprocesses the dataset for training.\n\
+          \n    Args:\n        input_dataset: Input dataset from the data ingestion\
+          \ step.\n        preprocessed_dataset: Output artifact for the preprocessed\
+          \ dataset.\n    \"\"\"\n    import logging\n\n    import pandas as pd\n\
+          \    from sklearn.preprocessing import StandardScaler\n\n    df = pd.read_csv(input_dataset.path)\n\
+          \    if TARGET_COLUMN not in df.columns:\n        raise ValueError(f\"Target\
+          \ column '{TARGET_COLUMN}' not found in dataset.\")\n\n    y = df[TARGET_COLUMN].reset_index(drop=True)\n\
+          \    X = df.drop(columns=[TARGET_COLUMN])\n\n    numeric_cols = X.select_dtypes(include=[\"\
+          number\"]).columns.tolist()\n    categorical_cols = [col for col in X.columns\
+          \ if col not in numeric_cols]\n\n    if numeric_cols:\n        scaler =\
+          \ StandardScaler()\n        X_num = pd.DataFrame(\n            scaler.fit_transform(X[numeric_cols]),\n\
+          \            columns=numeric_cols,\n        )\n    else:\n        X_num\
+          \ = pd.DataFrame()\n\n    if categorical_cols:\n        X_cat = pd.get_dummies(X[categorical_cols],\
+          \ drop_first=True)\n    else:\n        X_cat = pd.DataFrame()\n\n    df_processed\
+          \ = pd.concat([X_num, X_cat, y], axis=1)\n    df_processed.to_csv(preprocessed_dataset.path,\
+          \ index=False)\n    logging.info(\"Preprocessed dataset saved to: %s\",\
+          \ preprocessed_dataset.path)\n\n"
+        image: europe-west1-docker.pkg.dev/ml-pipeline-484413/vertex-ai-pipeline-example/training:latest
+pipelineInfo:
+  name: preprocessing
+root:
+  dag:
+    outputs:
+      artifacts:
+        preprocessed_dataset:
+          artifactSelectors:
+          - outputArtifactKey: preprocessed_dataset
+            producerSubtask: preprocessing
+    tasks:
+      preprocessing:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-preprocessing
+        inputs:
+          artifacts:
+            input_dataset:
+              componentInputArtifact: input_dataset
+        taskInfo:
+          name: preprocessing
+  inputDefinitions:
+    artifacts:
+      input_dataset:
+        artifactType:
+          schemaTitle: system.Dataset
+          schemaVersion: 0.0.1
+        description: Input dataset from the data ingestion step.
+  outputDefinitions:
+    artifacts:
+      preprocessed_dataset:
+        artifactType:
+          schemaTitle: system.Dataset
+          schemaVersion: 0.0.1
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.7.0
