@@ -1,9 +1,16 @@
+import base64
+import io
+import logging
 import os
 
+import joblib
+import matplotlib.pyplot as plt
+import pandas as pd
 from kfp.v2.dsl import Dataset, HTML, Input, Metrics, Model, Output, component
+from sklearn.metrics import mean_squared_error, r2_score
 
 PROJECT_ID = os.environ.get("PROJECT_ID", "ml-pipeline-484413")
-REGION = os.environ.get("REGION", "europe-west1")
+REGION = os.environ.get("REGION", "us-central1")
 REPOSITORY = os.environ.get("REPOSITORY", "vertex-ai-pipeline-example")
 IMAGE_NAME = os.environ.get("IMAGE_NAME", "training")
 IMAGE_TAG = os.environ.get("IMAGE_TAG", "latest")
@@ -31,15 +38,7 @@ def evaluation(
         metrics: Output artifact for evaluation metrics.
         html: Output artifact for visualization HTML.
     """
-    import base64
-    import io
-    import logging
-
-    import joblib
-    import matplotlib.pyplot as plt
-    import pandas as pd
-    from sklearn.metrics import mean_squared_error, r2_score
-
+    # Load the model and dataset.
     df = pd.read_csv(preprocessed_dataset.path)
     if TARGET_COLUMN not in df.columns:
         raise ValueError(f"Target column '{TARGET_COLUMN}' not found in dataset.")
@@ -47,15 +46,19 @@ def evaluation(
     X = df.drop(columns=[TARGET_COLUMN])
     y = df[TARGET_COLUMN]
 
+    # Make predictions.
     rf_model = joblib.load(model.path)
     preds = rf_model.predict(X)
 
+    # Calculate metrics.
     mse = mean_squared_error(y, preds)
     r2 = r2_score(y, preds)
 
+    # Save the metrics.
     metrics.log_metric("mse", float(mse))
     metrics.log_metric("r2", float(r2))
 
+    # Create visualizations.
     fig, ax = plt.subplots(figsize=(6, 6))
     ax.scatter(y, preds, alpha=0.6)
     ax.set_xlabel("Actual")
@@ -69,6 +72,7 @@ def evaluation(
     buffer.seek(0)
     encoded = base64.b64encode(buffer.read()).decode("utf-8")
 
+    # Save the HTML report.
     html_content = f"""<html>
 <head><title>Evaluation Report</title></head>
 <body>

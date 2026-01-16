@@ -10,8 +10,8 @@ from src.preprocessing import preprocessing
 from src.training import training
 
 PROJECT_ID = os.environ.get("PROJECT_ID", "ml-pipeline-484413")
-LOCATION = os.environ.get("LOCATION", "europe-west1")
-BUCKET_NAME = os.environ.get("BUCKET_NAME", "housingdevops")
+LOCATION = os.environ.get("LOCATION", "us-central1")
+BUCKET_NAME = os.environ.get("BUCKET_NAME", "housingdevops-us")
 PIPELINE_ROOT_FOLDER = os.environ.get("PIPELINE_ROOT_FOLDER", "pipeline_root_houseprice")
 PIPELINE_ROOT = f"gs://{BUCKET_NAME}/{PIPELINE_ROOT_FOLDER}"
 
@@ -22,10 +22,12 @@ PIPELINE_ROOT = f"gs://{BUCKET_NAME}/{PIPELINE_ROOT_FOLDER}"
 )
 def houseprice_pipeline():
     ingestion_task = data_ingestion()
+    ingestion_task.set_cpu_limit("1").set_memory_limit("2G")
 
     preprocessing_task = preprocessing(
         input_dataset=ingestion_task.outputs["dataset"],
     )
+    preprocessing_task.set_cpu_limit("1").set_memory_limit("2G")
 
     training_task = training(
         preprocessed_dataset=preprocessing_task.outputs["preprocessed_dataset"],
@@ -35,11 +37,13 @@ def houseprice_pipeline():
             "random_state": 42,
         },
     )
+    training_task.set_cpu_limit("2").set_memory_limit("4G")
 
-    evaluation(
+    evaluation_task = evaluation(
         model=training_task.outputs["model"],
         preprocessed_dataset=preprocessing_task.outputs["preprocessed_dataset"],
     )
+    evaluation_task.set_cpu_limit("1").set_memory_limit("2G")
 
 
 if __name__ == "__main__":
